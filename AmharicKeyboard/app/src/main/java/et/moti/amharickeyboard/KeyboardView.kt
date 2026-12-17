@@ -50,6 +50,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         val pad = dp(4)
         setPadding(pad, pad, pad, pad + dp(2))
 
+        addNumberRow()
         addRow("qwertyuiop")
         addRow("asdfghjkl", sideInset = 0.5f)
 
@@ -78,9 +79,21 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         addView(row)
     }
 
-    private fun newRow() = LinearLayout(context).apply {
+    private fun newRow(height: Int = 62) = LinearLayout(context).apply {
         orientation = HORIZONTAL
-        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(50))
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(height))
+    }
+
+    private fun addNumberRow() {
+        val row = newRow(52)
+        "1234567890".forEach { d ->
+            row.addView(baseKey(1f, fnBg).apply {
+                text = d.toString()
+                textSize = 20f
+                setOnClickListener { listener.onText(d.toString()) }
+            })
+        }
+        addView(row)
     }
 
     private fun spacer(w: Float) = View(context).apply {
@@ -104,7 +117,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
 
     private fun letterKey(c: Char): TextView {
         val k = baseKey(1f, keyBg)
-        k.textSize = 18f
+        k.textSize = 24f
         render(k, c)
         k.setOnClickListener { listener.onChar(if (shift) c.uppercaseChar() else c) ; if (shift) setShift(false) }
         letterKeys += k to c
@@ -123,7 +136,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         if (fidel.isNotEmpty()) {
             val start = sb.length
             sb.append("\n").append(fidel)
-            sb.setSpan(RelativeSizeSpan(0.62f), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sb.setSpan(RelativeSizeSpan(0.6f), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             sb.setSpan(ForegroundColorSpan(hint), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         k.text = sb
@@ -132,7 +145,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private fun fnKey(label: String, weight: Float, action: () -> Unit): TextView =
         baseKey(weight, fnBg).apply {
             text = label
-            textSize = if (label.length > 1) 15f else 18f
+            textSize = if (label.length > 1) 18f else 24f
             setOnClickListener { action() }
         }
 
