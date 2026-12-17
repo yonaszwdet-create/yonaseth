@@ -1,0 +1,30 @@
+package et.moti.amharickeyboard
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class FidelEngineTest {
+
+    /** Applies engine edits to a StringBuilder, like the editor would. */
+    private fun type(s: String): String {
+        val e = FidelEngine()
+        val sb = StringBuilder()
+        for (c in s) {
+            val ed = e.input(c)
+            sb.setLength(sb.length - ed.deleteBefore)
+            sb.append(ed.insert)
+        }
+        return sb.toString()
+    }
+
+    @Test fun selam() = assertEquals("ሰላም", type("selam"))
+    @Test fun amharic() = assertEquals("አማርኛ", type("amarnya"))
+    @Test fun addisAbaba() = assertEquals("አዲስ አበባ", type("adis abeba"))
+    @Test fun ena() = assertEquals("እና", type("ena"))
+    @Test fun digraphs() = assertEquals("ሸ ቸ ዠ ኸ", type("she che zhe khe"))
+    @Test fun fifthOrder() = assertEquals("ቤት", type("bEt"))
+    @Test fun seventhOrder() = assertEquals("ቦታ", type("bota"))
+    @Test fun emphatics() = assertEquals("ጠ ጨ ጸ ጰ", type("Te Ce Se Pe"))
+    @Test fun sixthOrderAlone() = assertEquals("ስ", type("s"))
+    @Test fun apostropheSplitsDigraph() = assertEquals("ስሃ", type("s'ha"))
+}
