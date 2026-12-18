@@ -214,7 +214,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
             gravity = Gravity.CENTER
             text = label
             textSize = 13f
-            setTextColor(hint)
+            setTextColor(this@KeyboardView.hint)
             layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.6f)
         }
         row.addView(lab)
