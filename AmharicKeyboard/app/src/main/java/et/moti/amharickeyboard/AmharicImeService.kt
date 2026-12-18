@@ -30,7 +30,7 @@ class AmharicImeService : InputMethodService(), KeyListener {
             return
         }
         // If the cursor moved or the text changed, the pending letter is gone: start fresh.
-        engine.pendingChar?.let { expected ->
+        (engine.pendingChar ?: engine.lastChar)?.let { expected ->
             val before = ic.getTextBeforeCursor(expected.length, 0)?.toString()
             if (before != expected) engine.reset()
         }

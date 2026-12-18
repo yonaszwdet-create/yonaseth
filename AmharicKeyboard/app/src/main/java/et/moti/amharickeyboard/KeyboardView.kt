@@ -51,7 +51,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private var shift = false
     private var english = false
     private var geezDigits = false
-    private var gridOpen = false
+    private var panel = 0 // 0 letters, 1 fidel grid, 2 symbols
 
     private val letterKeys = mutableListOf<Pair<TextView, Char>>()
     private val digitKeys = mutableListOf<Pair<TextView, Int>>()
@@ -62,6 +62,8 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private lateinit var spaceKey: TextView
     private lateinit var letterPanel: LinearLayout
     private lateinit var gridPanel: ScrollView
+    private lateinit var symPanel: ScrollView
+    private lateinit var symKey: TextView
 
     private val arabic = "1234567890"
     private val geez = "\u1369\u136A\u136B\u136C\u136D\u136E\u136F\u1370\u1371\u1372"
@@ -87,8 +89,11 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         letterPanel.addView(row3)
         gridPanel = buildGrid()
         gridPanel.visibility = View.GONE
+        symPanel = buildSymbols()
+        symPanel.visibility = View.GONE
         content.addView(letterPanel)
         content.addView(gridPanel)
+        content.addView(symPanel)
         addView(content)
 
         addView(buildBottomRow())
@@ -98,6 +103,8 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
 
     private fun addNumberRow() {
         val row = newRow(52)
+        numKey = fnKey("\u1369", 1.3f) { geezDigits = !geezDigits; refreshDigits() }
+        row.addView(numKey)
         for (i in 0 until 10) {
             val k = baseKey(1f, fnBg)
             k.textSize = 20f
@@ -228,29 +235,63 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         return row
     }
 
-    private fun setGrid(open: Boolean) {
-        gridOpen = open
-        letterPanel.visibility = if (open) View.GONE else View.VISIBLE
-        gridPanel.visibility = if (open) View.VISIBLE else View.GONE
-        gridKey.text = if (open) "ABC" else "\u134A\u12F0\u120D"
+    private fun showPanel(which: Int) {
+        panel = which
+        letterPanel.visibility = if (which == 0) View.VISIBLE else View.GONE
+        gridPanel.visibility = if (which == 1) View.VISIBLE else View.GONE
+        symPanel.visibility = if (which == 2) View.VISIBLE else View.GONE
+        gridKey.text = if (which == 1) "ABC" else "\u134A\u12F0\u120D"
+        symKey.text = if (which == 2) "ABC" else "?123"
+    }
+
+    // ---------- symbols: English and Ge'ez punctuation, symbols, numerals ----------
+
+    private fun buildSymbols(): ScrollView {
+        val scroll = ScrollView(context)
+        scroll.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        val col = LinearLayout(context).apply { orientation = VERTICAL }
+        val rows = listOf(
+            "@#$%&*-+()",
+            "!\"':;/?_=\\",
+            "~`|^{}[]<>",
+            "\u00A3\u20AC\u00A5\u00B0\u2022\u221A\u03C0\u00F7\u00D7\u00B6",
+            "\u00A9\u00AE\u2122\u00A7\u00A2\u2190\u2192\u2191\u2193\u2026",
+            "\u1361\u1362\u1363\u1364\u1365\u1366\u1367\u1368\u1360\u00AB",
+            "\u1369\u136A\u136B\u136C\u136D\u136E\u136F\u1370\u1371\u1372",
+            "\u1373\u1374\u1375\u1376\u1377\u1378\u1379\u137A\u137B\u137C"
+        )
+        rows.forEach { chars ->
+            val row = newRow(GRID_ROW_DP)
+            chars.forEach { ch ->
+                val k = baseKey(1f, keyBg)
+                k.textSize = 22f
+                k.text = ch.toString()
+                k.setOnClickListener { listener.onText(ch.toString()) }
+                row.addView(k)
+            }
+            col.addView(row)
+        }
+        scroll.addView(col)
+        return scroll
     }
 
     // ---------- bottom row ----------
 
     private fun buildBottomRow(): LinearLayout {
         val row = newRow(52)
-        modeKey = fnKey("EN", 1.3f) { setEnglish(!english) }
-        gridKey = fnKey("\u134A\u12F0\u120D", 1.5f) { setGrid(!gridOpen) }
-        numKey = fnKey("\u1369", 1f) { geezDigits = !geezDigits; refreshDigits() }
+        modeKey = fnKey("EN", 1.1f) { setEnglish(!english) }
+        gridKey = fnKey("\u134A\u12F0\u120D", 1.4f) { showPanel(if (panel == 1) 0 else 1) }
+        symKey = fnKey("?123", 1.3f) { showPanel(if (panel == 2) 0 else 2) }
         spaceKey = fnKey("\u12A0\u121B\u122D\u129B", 3f) { listener.onSpace() }
         row.addView(modeKey)
         row.addView(gridKey)
-        row.addView(numKey)
-        row.addView(fnKey("'", 1f) { listener.onChar('\'') })
+        row.addView(symKey)
+        row.addView(fnKey("'", 0.8f) { listener.onChar('\'') })
         row.addView(spaceKey)
-        row.addView(fnKey("\u1362", 1f) { listener.onText("\u1362") })
-        row.addView(repeatKey("\u232B", 1.3f) { listener.onBackspace() })
-        row.addView(fnKey("\u21B5", 1.3f) { listener.onEnter() })
+        row.addView(fnKey("\u1362", 0.9f) { listener.onText("\u1362") })
+        row.addView(repeatKey("\u232B", 1.1f) { listener.onBackspace() })
+        row.addView(fnKey("\u21B5", 1.1f) { listener.onEnter() })
         return row
     }
 
@@ -282,7 +323,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private fun fnKey(label: String, weight: Float, action: () -> Unit): TextView =
         baseKey(weight, fnBg).apply {
             text = label
-            textSize = if (label.length > 1) 17f else 24f
+            textSize = if (label.length > 1) 15f else 22f
             setOnClickListener { action() }
         }
 

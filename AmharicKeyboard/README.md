@@ -13,6 +13,9 @@ Type English letters, get Ge'ez. `selam` -> ሰላም, `amarnya` -> አማርኛ
 - Digraphs: `sh` ሽ, `ch` ች, `ts` ፅ, `zh` ዥ, `ny` ኝ, `kh` ኽ
 - Capitals: `T` ጠ, `C` ጨ, `S` ጸ, `P` ጰ, `H` ሐ
 - Vowel with no consonant before it: `a` አ, `e` እ, `u` ኡ, `i` ኢ, `o` ኦ, `E` ኤ, `A` ኣ
+- `ie` gives the 5th order too: `bie` ቤ, and `ie` alone ኤ
+- Labialized letters: consonant + `u` + `a`: `mua` ሟ, `gua` ጓ, `qua` ቋ
+- `ss` ሠ, `hh` ኀ
 - `'` ends the current syllable (`s'ha` gives ስሃ instead of ሻ)
 - Punctuation keys: ፡ ። ፣
 
@@ -22,3 +25,11 @@ Type English letters, get Ge'ez. `selam` -> ሰላም, `amarnya` -> አማርኛ
 - `KeyboardView.kt` the keyboard drawn in code, with fidel hints on keys
 - `SetupActivity.kt` enable and test screen
 - `FidelEngineTest.kt` run with `./gradlew test`
+
+## Panels (bottom row)
+- `EN` types plain English letters. `አ` switches back.
+- `ፊደል` opens a grid of every Ge'ez letter.
+- `?123` opens English symbols, Ge'ez punctuation and all Ge'ez numerals (፩ to ፺, ፻, ፼).
+- The key left of the number row switches 1 2 3 to ፩ ፪ ፫.
+
+Typing follows the same method as the Microsoft Amharic IME and the Keyman Amharic keyboard.
