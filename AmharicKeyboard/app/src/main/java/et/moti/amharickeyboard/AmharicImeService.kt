@@ -8,6 +8,7 @@ import android.view.inputmethod.EditorInfo
 class AmharicImeService : InputMethodService(), KeyListener {
 
     private val engine = FidelEngine()
+    private var english = false
 
     override fun onCreateInputView(): View = KeyboardView(this, this)
 
@@ -23,6 +24,11 @@ class AmharicImeService : InputMethodService(), KeyListener {
 
     override fun onChar(c: Char) {
         val ic = currentInputConnection ?: return
+        if (english) {
+            engine.reset()
+            ic.commitText(c.toString(), 1)
+            return
+        }
         // If the cursor moved or the text changed, the pending letter is gone: start fresh.
         engine.pendingChar?.let { expected ->
             val before = ic.getTextBeforeCursor(expected.length, 0)?.toString()
@@ -69,4 +75,9 @@ class AmharicImeService : InputMethodService(), KeyListener {
     }
 
     override fun onShift(on: Boolean) { /* shift state lives in the view */ }
+
+    override fun onEnglish(on: Boolean) {
+        english = on
+        engine.reset()
+    }
 }

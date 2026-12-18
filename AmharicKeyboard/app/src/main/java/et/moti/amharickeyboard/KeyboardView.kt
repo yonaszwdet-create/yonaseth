@@ -3,7 +3,6 @@ package et.moti.amharickeyboard
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
@@ -14,7 +13,9 @@ import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 
 /** Callbacks from the keyboard to the IME service. */
@@ -25,9 +26,16 @@ interface KeyListener {
     fun onEnter()
     fun onSpace()
     fun onShift(on: Boolean)
+    fun onEnglish(on: Boolean)
 }
 
-/** Phonetic QWERTY keyboard drawn in code. Each key shows its Ge'ez 6th-order hint. */
+/**
+ * Keyboard drawn in code.
+ * - Phonetic Amharic QWERTY with the Ge'ez hint on each key
+ * - English mode: plain Latin letters
+ * - Number row: Arabic digits or Ge'ez numerals
+ * - Fidel grid: every Ge'ez letter, tap to type
+ */
 class KeyboardView(context: Context, private val listener: KeyListener) : LinearLayout(context) {
 
     private val dark = (context.resources.configuration.uiMode and
@@ -41,8 +49,22 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
 
     private val handler = Handler(Looper.getMainLooper())
     private var shift = false
+    private var english = false
+    private var geezDigits = false
+    private var gridOpen = false
+
     private val letterKeys = mutableListOf<Pair<TextView, Char>>()
+    private val digitKeys = mutableListOf<Pair<TextView, Int>>()
     private lateinit var shiftKey: TextView
+    private lateinit var modeKey: TextView
+    private lateinit var gridKey: TextView
+    private lateinit var numKey: TextView
+    private lateinit var spaceKey: TextView
+    private lateinit var letterPanel: LinearLayout
+    private lateinit var gridPanel: ScrollView
+
+    private val arabic = "1234567890"
+    private val geez = "\u1369\u136A\u136B\u136C\u136D\u136E\u136F\u1370\u1371\u1372"
 
     init {
         orientation = VERTICAL
@@ -51,49 +73,192 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         setPadding(pad, pad, pad, pad + dp(2))
 
         addNumberRow()
-        addRow("qwertyuiop")
-        addRow("asdfghjkl", sideInset = 0.5f)
 
-        val row3 = newRow()
-        shiftKey = fnKey("⇧", 1.5f) { toggleShift() }
+        val content = FrameLayout(context)
+        content.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(ROW_DP * 3))
+        letterPanel = LinearLayout(context).apply { orientation = VERTICAL }
+        letterPanel.addView(letterRow("qwertyuiop"))
+        letterPanel.addView(letterRow("asdfghjkl", sideInset = 0.5f))
+        val row3 = newRow(ROW_DP)
+        shiftKey = fnKey("\u21E7", 1.5f) { setShift(!shift) }
         row3.addView(shiftKey)
         "zxcvbnm".forEach { row3.addView(letterKey(it)) }
-        row3.addView(repeatKey("⌫", 1.5f) { listener.onBackspace() })
-        addView(row3)
+        row3.addView(repeatKey("\u232B", 1.5f) { listener.onBackspace() })
+        letterPanel.addView(row3)
+        gridPanel = buildGrid()
+        gridPanel.visibility = View.GONE
+        content.addView(letterPanel)
+        content.addView(gridPanel)
+        addView(content)
 
-        val row4 = newRow()
-        row4.addView(fnKey("'", 1f) { listener.onChar('\'') })
-        row4.addView(fnKey("፡", 1f) { listener.onText("፡") })
-        row4.addView(fnKey("አማርኛ", 4f) { listener.onSpace() })
-        row4.addView(fnKey("።", 1f) { listener.onText("።") })
-        row4.addView(fnKey("፣", 1f) { listener.onText("፣") })
-        row4.addView(fnKey("↵", 1.5f) { listener.onEnter() })
-        addView(row4)
+        addView(buildBottomRow())
     }
 
-    private fun addRow(letters: String, sideInset: Float = 0f) {
-        val row = newRow()
-        if (sideInset > 0) row.addView(spacer(sideInset))
-        letters.forEach { row.addView(letterKey(it)) }
-        if (sideInset > 0) row.addView(spacer(sideInset))
-        addView(row)
-    }
-
-    private fun newRow(height: Int = 62) = LinearLayout(context).apply {
-        orientation = HORIZONTAL
-        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(height))
-    }
+    // ---------- number row ----------
 
     private fun addNumberRow() {
         val row = newRow(52)
-        "1234567890".forEach { d ->
-            row.addView(baseKey(1f, fnBg).apply {
-                text = d.toString()
-                textSize = 20f
-                setOnClickListener { listener.onText(d.toString()) }
-            })
+        for (i in 0 until 10) {
+            val k = baseKey(1f, fnBg)
+            k.textSize = 20f
+            k.text = arabic[i].toString()
+            k.setOnClickListener {
+                listener.onText((if (geezDigits) geez[i] else arabic[i]).toString())
+            }
+            digitKeys += k to i
+            row.addView(k)
         }
         addView(row)
+    }
+
+    private fun refreshDigits() {
+        digitKeys.forEach { (k, i) -> k.text = (if (geezDigits) geez[i] else arabic[i]).toString() }
+        numKey.text = if (geezDigits) "1" else "\u1369"
+    }
+
+    // ---------- letters ----------
+
+    private fun letterRow(letters: String, sideInset: Float = 0f): LinearLayout {
+        val row = newRow(ROW_DP)
+        if (sideInset > 0) row.addView(spacer(sideInset))
+        letters.forEach { row.addView(letterKey(it)) }
+        if (sideInset > 0) row.addView(spacer(sideInset))
+        return row
+    }
+
+    private fun letterKey(c: Char): TextView {
+        val k = baseKey(1f, keyBg)
+        k.textSize = 24f
+        render(k, c)
+        k.setOnClickListener {
+            listener.onChar(if (shift) c.uppercaseChar() else c)
+            if (shift) setShift(false)
+        }
+        letterKeys += k to c
+        return k
+    }
+
+    /** Latin letter, plus the Ge'ez letter it types in small amber text (Amharic mode only). */
+    private fun render(k: TextView, c: Char) {
+        val shown = if (shift) c.uppercaseChar() else c
+        val sb = SpannableStringBuilder(shown.toString())
+        if (!english) {
+            val fidel = FidelEngine.BASES[shown.toString()]?.let { String(Character.toChars(it + 5)) }
+                ?: FidelEngine.STANDALONE[shown]?.toString()
+                ?: FidelEngine.BASES[c.toString()]?.let { String(Character.toChars(it + 5)) }
+                ?: ""
+            if (fidel.isNotEmpty()) {
+                val start = sb.length
+                sb.append("\n").append(fidel)
+                sb.setSpan(RelativeSizeSpan(0.6f), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                sb.setSpan(ForegroundColorSpan(hint), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        k.text = sb
+    }
+
+    fun setShift(on: Boolean) {
+        shift = on
+        shiftKey.background = keyShape(if (on) activeBg else fnBg)
+        shiftKey.setTextColor(if (on) Color.WHITE else fg)
+        letterKeys.forEach { (k, c) -> render(k, c) }
+        listener.onShift(on)
+    }
+
+    private fun setEnglish(on: Boolean) {
+        english = on
+        modeKey.text = if (on) "\u12A0" else "EN"
+        spaceKey.text = if (on) "English" else "\u12A0\u121B\u122D\u129B"
+        letterKeys.forEach { (k, c) -> render(k, c) }
+        listener.onEnglish(on)
+    }
+
+    // ---------- fidel grid ----------
+
+    private fun buildGrid(): ScrollView {
+        val scroll = ScrollView(context)
+        scroll.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        val col = LinearLayout(context).apply { orientation = VERTICAL }
+
+        // Row label: the Latin key that types this row's consonant.
+        val labels = HashMap<Int, String>()
+        for ((key, base) in FidelEngine.BASES) {
+            val old = labels[base]
+            if (old == null || key.length > old.length) labels[base] = key
+        }
+
+        // Vowel row first, then every consonant row in the Ethiopic block.
+        val vowels = "\u12A0\u12A1\u12A2\u12A3\u12A4\u12A5\u12A6"
+        col.addView(gridRow("", vowels.map { it.toString() }))
+        var base = 0x1200
+        while (base <= 0x1358) {
+            val cells = (0 until 7).map { o ->
+                val cp = base + o
+                if (Character.getType(cp) == Character.UNASSIGNED.toInt()) "" else String(Character.toChars(cp))
+            }
+            if (cells.count { it.isNotEmpty() } >= 5 && base != 0x12A0) {
+                col.addView(gridRow(labels[base] ?: "", cells))
+            }
+            base += 8
+        }
+        // Ge'ez punctuation.
+        col.addView(gridRow("", listOf("\u1361", "\u1362", "\u1363", "\u1364", "\u1365", "\u1366", "\u1367")))
+        scroll.addView(col)
+        return scroll
+    }
+
+    private fun gridRow(label: String, cells: List<String>): LinearLayout {
+        val row = newRow(GRID_ROW_DP)
+        val lab = TextView(context).apply {
+            gravity = Gravity.CENTER
+            text = label
+            textSize = 13f
+            setTextColor(hint)
+            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 0.6f)
+        }
+        row.addView(lab)
+        cells.forEach { ch ->
+            val k = baseKey(1f, if (ch.isEmpty()) bg else keyBg)
+            k.textSize = 24f
+            k.text = ch
+            if (ch.isNotEmpty()) k.setOnClickListener { listener.onText(ch) }
+            row.addView(k)
+        }
+        return row
+    }
+
+    private fun setGrid(open: Boolean) {
+        gridOpen = open
+        letterPanel.visibility = if (open) View.GONE else View.VISIBLE
+        gridPanel.visibility = if (open) View.VISIBLE else View.GONE
+        gridKey.text = if (open) "ABC" else "\u134A\u12F0\u120D"
+    }
+
+    // ---------- bottom row ----------
+
+    private fun buildBottomRow(): LinearLayout {
+        val row = newRow(52)
+        modeKey = fnKey("EN", 1.3f) { setEnglish(!english) }
+        gridKey = fnKey("\u134A\u12F0\u120D", 1.5f) { setGrid(!gridOpen) }
+        numKey = fnKey("\u1369", 1f) { geezDigits = !geezDigits; refreshDigits() }
+        spaceKey = fnKey("\u12A0\u121B\u122D\u129B", 3f) { listener.onSpace() }
+        row.addView(modeKey)
+        row.addView(gridKey)
+        row.addView(numKey)
+        row.addView(fnKey("'", 1f) { listener.onChar('\'') })
+        row.addView(spaceKey)
+        row.addView(fnKey("\u1362", 1f) { listener.onText("\u1362") })
+        row.addView(repeatKey("\u232B", 1.3f) { listener.onBackspace() })
+        row.addView(fnKey("\u21B5", 1.3f) { listener.onEnter() })
+        return row
+    }
+
+    // ---------- shared pieces ----------
+
+    private fun newRow(heightDp: Int) = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(heightDp))
     }
 
     private fun spacer(w: Float) = View(context).apply {
@@ -108,44 +273,16 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private fun baseKey(weight: Float, fill: Int): TextView = TextView(context).apply {
         gravity = Gravity.CENTER
         setTextColor(fg)
-        typeface = Typeface.DEFAULT
         background = keyShape(fill)
         layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, weight).apply {
             setMargins(dp(2), dp(3), dp(2), dp(3))
         }
     }
 
-    private fun letterKey(c: Char): TextView {
-        val k = baseKey(1f, keyBg)
-        k.textSize = 24f
-        render(k, c)
-        k.setOnClickListener { listener.onChar(if (shift) c.uppercaseChar() else c) ; if (shift) setShift(false) }
-        letterKeys += k to c
-        return k
-    }
-
-    /** Key label: Latin letter plus the fidel it types (6th order) in a small amber hint. */
-    private fun render(k: TextView, c: Char) {
-        val shown = if (shift) c.uppercaseChar() else c
-        val key = shown.toString()
-        val fidel = FidelEngine.BASES[key]?.let { String(Character.toChars(it + 5)) }
-            ?: FidelEngine.STANDALONE[shown]?.toString()
-            ?: FidelEngine.BASES[c.toString()]?.let { String(Character.toChars(it + 5)) }
-            ?: ""
-        val sb = SpannableStringBuilder(shown.toString())
-        if (fidel.isNotEmpty()) {
-            val start = sb.length
-            sb.append("\n").append(fidel)
-            sb.setSpan(RelativeSizeSpan(0.6f), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            sb.setSpan(ForegroundColorSpan(hint), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        k.text = sb
-    }
-
     private fun fnKey(label: String, weight: Float, action: () -> Unit): TextView =
         baseKey(weight, fnBg).apply {
             text = label
-            textSize = if (label.length > 1) 18f else 24f
+            textSize = if (label.length > 1) 17f else 24f
             setOnClickListener { action() }
         }
 
@@ -172,15 +309,10 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
             }
         }
 
-    private fun toggleShift() = setShift(!shift)
-
-    fun setShift(on: Boolean) {
-        shift = on
-        shiftKey.background = keyShape(if (on) activeBg else fnBg)
-        shiftKey.setTextColor(if (on) Color.WHITE else fg)
-        letterKeys.forEach { (k, c) -> render(k, c) }
-        listener.onShift(on)
-    }
-
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private companion object {
+        const val ROW_DP = 62
+        const val GRID_ROW_DP = 54
+    }
 }
