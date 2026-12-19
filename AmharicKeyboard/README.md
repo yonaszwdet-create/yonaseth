@@ -41,3 +41,4 @@ Typing follows the same method as the Microsoft Amharic IME and the Keyman Amhar
 - Keys vibrate, light up when pressed, and show a popup of the letter.
 - In landscape the keyboard is shorter and does not take over the screen.
 - The 😀 key opens emoji in 9 groups (smileys, people, hearts and symbols, animals and nature, food, activities, travel, objects, flags), plus a Recent tab. Emoji this phone cannot draw are hidden.
+- Emoji by word. In English mode a strip above the keys offers emoji for the word you are typing (type `love` and get ❤️ 😍 🥰). In the emoji panel, tap 🔍, type a word with the letter keys, and tap an emoji from the strip. Tap ✕ to go back.

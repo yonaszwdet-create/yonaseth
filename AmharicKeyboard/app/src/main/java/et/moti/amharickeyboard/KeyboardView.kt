@@ -76,6 +76,9 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private val emojiRowDp = if (landscape) 36 else 46
     private val emojiTabDp = if (landscape) 30 else 40
     private val tabViews = mutableListOf<TextView>()
+    private var searchMode = false
+    private val query = StringBuilder()
+    private val stripDp = if (landscape) 32 else 42
     private var shift = false
     private var english = false
     private var geezDigits = false
@@ -95,6 +98,9 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private lateinit var emojiPanel: LinearLayout
     private lateinit var emojiGrid: LinearLayout
     private lateinit var emojiKey: TextView
+    private lateinit var strip: LinearLayout
+    private lateinit var stripLead: TextView
+    private lateinit var stripResults: LinearLayout
 
     private val arabic = "1234567890"
     private val geez = "\u1369\u136A\u136B\u136C\u136D\u136E\u136F\u1370\u1371\u1372"
@@ -105,6 +111,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         val pad = dp(4)
         setPadding(pad, pad, pad, pad + dp(2))
 
+        addView(buildStrip())
         addNumberRow()
 
         val content = FrameLayout(context)
@@ -116,7 +123,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         shiftKey = fnKey("\u21E7", 1.5f) { setShift(!shift) }
         row3.addView(shiftKey)
         "zxcvbnm".forEach { row3.addView(letterKey(it)) }
-        row3.addView(repeatKey("\u232B", 1.5f) { listener.onBackspace() })
+        row3.addView(repeatKey("\u232B", 1.5f) { backspaceKey() })
         letterPanel.addView(row3)
         gridPanel = buildGrid()
         gridPanel.visibility = View.GONE
@@ -172,8 +179,13 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         k.textSize = letterSp
         render(k, c)
         k.setOnClickListener {
-            listener.onChar(if (shift) c.uppercaseChar() else c)
-            if (shift) setShift(false)
+            if (searchMode) {
+                query.append(c.lowercaseChar())
+                updateSearch()
+            } else {
+                listener.onChar(if (shift) c.uppercaseChar() else c)
+                if (shift) setShift(false)
+            }
         }
         k.setOnTouchListener { v, e ->
             when (e.action) {
@@ -193,7 +205,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private fun render(k: TextView, c: Char) {
         val shown = if (shift) c.uppercaseChar() else c
         val sb = SpannableStringBuilder(shown.toString())
-        if (!english) {
+        if (!english && !searchMode) {
             val fidel = FidelEngine.BASES[shown.toString()]?.let { String(Character.toChars(it + 5)) }
                 ?: FidelEngine.STANDALONE[shown]?.toString()
                 ?: FidelEngine.BASES[c.toString()]?.let { String(Character.toChars(it + 5)) }
@@ -231,6 +243,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         modeKey.text = if (on) "\u12A0" else "EN"
         spaceKey.text = if (on) "English" else "\u12A0\u121B\u122D\u129B"
         letterKeys.forEach { (k, c) -> render(k, c) }
+        updateStrip()
         listener.onEnglish(on)
     }
 
@@ -290,6 +303,11 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     }
 
     private fun showPanel(which: Int) {
+        if (searchMode && which != 0) {
+            searchMode = false
+            query.clear()
+            letterKeys.forEach { (k, c) -> render(k, c) }
+        }
         panel = which
         letterPanel.visibility = if (which == 0) View.VISIBLE else View.GONE
         gridPanel.visibility = if (which == 1) View.VISIBLE else View.GONE
@@ -298,6 +316,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         emojiKey.text = if (which == 3) "ABC" else "\uD83D\uDE00"
         gridKey.text = if (which == 1) "ABC" else "\u134A\u12F0\u120D"
         symKey.text = if (which == 2) "ABC" else "?123"
+        updateStrip()
     }
 
     // ---------- symbols: English and Ge'ez punctuation, symbols, numerals ----------
@@ -332,6 +351,109 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         return scroll
     }
 
+    // ---------- emoji suggestions and search ----------
+
+    private fun buildStrip(): LinearLayout {
+        strip = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(stripDp))
+        }
+        stripLead = TextView(context).apply {
+            textSize = 15f
+            setTextColor(this@KeyboardView.hint)
+            gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0)
+            visibility = View.GONE
+            setOnClickListener { showPanel(3) }
+            layoutParams = LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+        }
+        stripResults = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val scroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, 1f)
+            addView(stripResults)
+        }
+        strip.addView(stripLead)
+        strip.addView(scroll)
+        return strip
+    }
+
+    /** The strip shows in English mode and while searching, only above the letter keys. */
+    private fun updateStrip() {
+        val show = (english || searchMode) && panel == 0
+        strip.visibility = if (show) View.VISIBLE else View.GONE
+        stripLead.visibility = if (searchMode) View.VISIBLE else View.GONE
+        if (!show) return
+        if (searchMode) updateSearch() else if (stripResults.childCount > 0 && !english) fillResults(emptyList())
+    }
+
+    private fun enterSearch() {
+        showPanel(0)
+        searchMode = true
+        query.clear()
+        letterKeys.forEach { (k, c) -> render(k, c) }
+        updateStrip()
+    }
+
+    private fun updateSearch() {
+        stripLead.text = "\u2715  " + query.toString()
+        if (query.isBlank()) fillResults(emptyList(), "Type a word, for example love")
+        else fillResults(EmojiKeywords.search(query.toString()), "No emoji for that word")
+    }
+
+    private fun backspaceKey() {
+        if (searchMode) {
+            if (query.isNotEmpty()) query.deleteCharAt(query.length - 1)
+            updateSearch()
+        } else {
+            listener.onBackspace()
+        }
+    }
+
+    /** Called by the service with the English word before the cursor. */
+    fun showSuggestions(word: String) {
+        if (searchMode) return
+        fillResults(if (word.length >= 3) EmojiKeywords.search(word) else emptyList())
+    }
+
+    private fun fillResults(list: List<String>, emptyText: String = "") {
+        stripResults.removeAllViews()
+        val shown = list.filter { hasGlyph(it) }
+        if (shown.isEmpty()) {
+            if (emptyText.isNotEmpty()) {
+                stripResults.addView(TextView(context).apply {
+                    text = emptyText
+                    textSize = 14f
+                    setTextColor(this@KeyboardView.hint)
+                    setPadding(dp(6), 0, dp(6), 0)
+                })
+            }
+            return
+        }
+        shown.forEach { emoji ->
+            stripResults.addView(TextView(context).apply {
+                text = emoji
+                textSize = 24f
+                gravity = Gravity.CENTER
+                setPadding(dp(10), 0, dp(10), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+                setOnClickListener {
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    listener.onText(emoji)
+                    addRecent(emoji)
+                    if (!searchMode) fillResults(emptyList())
+                }
+            })
+        }
+    }
+
     // ---------- emoji ----------
 
     private fun hasGlyph(e: String): Boolean = glyphCache.getOrPut(e) {
@@ -349,6 +471,16 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
             layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(emojiTabDp))
         }
         val tabs = LinearLayout(context).apply { orientation = HORIZONTAL }
+        tabs.addView(TextView(context).apply {
+            text = "\uD83D\uDD0D"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            contentDescription = "Search emoji by word"
+            setPadding(dp(14), 0, dp(14), 0)
+            layoutParams = LinearLayout.LayoutParams(
+                LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+            setOnClickListener { enterSearch() }
+        })
         emojiTabs.forEachIndexed { i, icon ->
             val t = TextView(context).apply {
                 text = icon
@@ -438,7 +570,9 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         emojiKey = fnKey("\uD83D\uDE00", 1f) { showPanel(if (panel == 3) 0 else 3) }
         emojiKey.textSize = 20f
         emojiKey.contentDescription = "Emoji"
-        spaceKey = fnKey("\u12A0\u121B\u122D\u129B", 2.2f) { listener.onSpace() }
+        spaceKey = fnKey("\u12A0\u121B\u122D\u129B", 2.2f) {
+            if (searchMode) { query.append(' '); updateSearch() } else listener.onSpace()
+        }
         spaceKey.contentDescription = "Space. Long press to pick a keyboard."
         spaceKey.setOnLongClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -452,9 +586,9 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         row.addView(fnKey("'", 0.8f) { listener.onChar('\'') })
         row.addView(spaceKey)
         row.addView(fnKey("\u1362", 0.9f) { listener.onText("\u1362") })
-        row.addView(repeatKey("\u232B", 1.1f) { listener.onBackspace() }
+        row.addView(repeatKey("\u232B", 1.1f) { backspaceKey() }
             .also { it.contentDescription = "Delete" })
-        row.addView(fnKey("\u21B5", 1.1f) { listener.onEnter() }
+        row.addView(fnKey("\u21B5", 1.1f) { if (searchMode) showPanel(3) else listener.onEnter() }
             .also { it.contentDescription = "Enter" })
         return row
     }

@@ -29,6 +29,18 @@ class AmharicImeService : InputMethodService(), KeyListener {
         keyboard?.configureFor(fieldKind(info))
     }
 
+    /** Offer emoji for the English word before the cursor, after any typing, deleting or cursor move. */
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(
+            oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (!english) return
+        val before = currentInputConnection?.getTextBeforeCursor(24, 0)?.toString().orEmpty()
+        keyboard?.showSuggestions(before.takeLastWhile { it.isLetter() })
+    }
+
     override fun onFinishInput() {
         super.onFinishInput()
         engine.reset()
