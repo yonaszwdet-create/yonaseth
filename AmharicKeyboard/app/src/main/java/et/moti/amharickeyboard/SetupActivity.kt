@@ -63,6 +63,14 @@ class SetupActivity : Activity() {
         val fonts = RadioGroup(this)
         val current = KeyFonts.selected(this)
         KeyFonts.names.forEachIndexed { i, name ->
+            if (i == 0 || KeyFonts.groups[i] != KeyFonts.groups[i - 1]) {
+                fonts.addView(TextView(this).apply {
+                    text = KeyFonts.groups[i]
+                    textSize = 13f
+                    setTypeface(typeface, Typeface.BOLD)
+                    setPadding(0, pad / 2, 0, 0)
+                })
+            }
             fonts.addView(RadioButton(this).apply {
                 id = 1000 + i
                 text = "$name   \u1230\u120B\u121D Abc 123"
