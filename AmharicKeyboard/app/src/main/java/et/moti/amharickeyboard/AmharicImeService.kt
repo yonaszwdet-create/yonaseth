@@ -27,6 +27,7 @@ class AmharicImeService : InputMethodService(), KeyListener {
         super.onStartInputView(info, restarting)
         engine.reset()
         keyboard?.configureFor(fieldKind(info))
+        UpdateChecker.checkDaily(this)
     }
 
     /** Offer emoji for the English word before the cursor, after any typing, deleting or cursor move. */

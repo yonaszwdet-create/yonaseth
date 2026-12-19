@@ -1,18 +1,28 @@
 package et.moti.amharickeyboard
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Typeface
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 
-/** Three steps: enable, select, try. */
+/** Steps: enable, switch, try. Also checks for a newer version of the app. */
 class SetupActivity : Activity() {
+
+    private lateinit var status: TextView
+    private lateinit var updateButton: Button
+    private lateinit var progress: ProgressBar
+    private var latest: UpdateInfo? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pad = (20 * resources.displayMetrics.density).toInt()
@@ -46,6 +56,74 @@ class SetupActivity : Activity() {
             hint = "Type: selam"
             textSize = 20f
         })
+
+        root.addView(text("Updates", 16f, true).apply { setPadding(0, pad, 0, pad / 2) })
+        status = text("Version ${UpdateChecker.installedBuild(this)}. Checking for updates...", 15f)
+        root.addView(status)
+        progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            visibility = android.view.View.GONE
+        }
+        root.addView(progress)
+        updateButton = Button(this).apply {
+            text = "Download and install"
+            visibility = android.view.View.GONE
+            setOnClickListener { downloadAndInstall() }
+        }
+        root.addView(updateButton)
+        root.addView(Button(this).apply {
+            text = "Check for updates"
+            setOnClickListener { checkForUpdate() }
+        })
         setContentView(root)
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        checkForUpdate()
+    }
+
+    private fun checkForUpdate() {
+        status.text = "Version ${UpdateChecker.installedBuild(this)}. Checking for updates..."
+        updateButton.visibility = android.view.View.GONE
+        Thread {
+            val info = UpdateChecker.fetchLatest()
+            runOnUiThread {
+                latest = info
+                when {
+                    info == null ->
+                        status.text = "Version ${UpdateChecker.installedBuild(this)}. Could not check. Check your internet."
+                    UpdateChecker.isNewer(this, info) -> {
+                        status.text = "New version available: build ${info.build}. You have ${UpdateChecker.installedBuild(this)}."
+                        updateButton.visibility = android.view.View.VISIBLE
+                    }
+                    else ->
+                        status.text = "Version ${UpdateChecker.installedBuild(this)}. You have the latest version."
+                }
+            }
+        }.start()
+    }
+
+    private fun downloadAndInstall() {
+        val info = latest ?: return
+        updateButton.isEnabled = false
+        progress.progress = 0
+        progress.visibility = android.view.View.VISIBLE
+        status.text = "Downloading build ${info.build}..."
+        Thread {
+            val file = UpdateChecker.download(this, info) { p -> runOnUiThread { progress.progress = p } }
+            runOnUiThread {
+                updateButton.isEnabled = true
+                progress.visibility = android.view.View.GONE
+                if (file == null) {
+                    status.text = "Download failed. Try again."
+                } else {
+                    status.text = "Downloaded. Tap Install in the Android window. If asked, allow this app to install apps, then tap the button again."
+                    UpdateChecker.install(this, file)
+                }
+            }
+        }.start()
     }
 }
