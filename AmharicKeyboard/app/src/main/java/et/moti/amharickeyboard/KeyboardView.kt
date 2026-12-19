@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.SpannableStringBuilder
@@ -11,12 +12,15 @@ import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.PopupWindow
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 
 /** Callbacks from the keyboard to the IME service. */
 interface KeyListener {
@@ -27,6 +31,8 @@ interface KeyListener {
     fun onSpace()
     fun onShift(on: Boolean)
     fun onEnglish(on: Boolean)
+    /** [picker] true opens the keyboard picker, false switches to the next keyboard. */
+    fun onSwitchKeyboard(picker: Boolean)
 }
 
 /**
@@ -47,7 +53,19 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private val hint = if (dark) Color.parseColor("#E0A458") else Color.parseColor("#8A5A12")
     private val activeBg = Color.parseColor("#2F6FEB")
 
+    private val landscape = context.resources.configuration.orientation ==
+        Configuration.ORIENTATION_LANDSCAPE
+    private val rowDp = if (landscape) 40 else 62
+    private val numRowDp = if (landscape) 34 else 52
+    private val gridRowDp = if (landscape) 40 else 54
+    private val bottomRowDp = if (landscape) 38 else 52
+    private val letterSp = if (landscape) 19f else 24f
+    private val cellSp = if (landscape) 18f else 24f
+    private val fnSp = if (landscape) 18f else 22f
+
     private val handler = Handler(Looper.getMainLooper())
+    private var preview: PopupWindow? = null
+    private var userEnglish = false
     private var shift = false
     private var english = false
     private var geezDigits = false
@@ -77,11 +95,11 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         addNumberRow()
 
         val content = FrameLayout(context)
-        content.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(ROW_DP * 3))
+        content.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, dp(rowDp * 3))
         letterPanel = LinearLayout(context).apply { orientation = VERTICAL }
         letterPanel.addView(letterRow("qwertyuiop"))
         letterPanel.addView(letterRow("asdfghjkl", sideInset = 0.5f))
-        val row3 = newRow(ROW_DP)
+        val row3 = newRow(rowDp)
         shiftKey = fnKey("\u21E7", 1.5f) { setShift(!shift) }
         row3.addView(shiftKey)
         "zxcvbnm".forEach { row3.addView(letterKey(it)) }
@@ -102,12 +120,12 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     // ---------- number row ----------
 
     private fun addNumberRow() {
-        val row = newRow(52)
+        val row = newRow(numRowDp)
         numKey = fnKey("\u1369", 1.3f) { geezDigits = !geezDigits; refreshDigits() }
         row.addView(numKey)
         for (i in 0 until 10) {
             val k = baseKey(1f, fnBg)
-            k.textSize = 20f
+            k.textSize = if (landscape) 16f else 20f
             k.text = arabic[i].toString()
             k.setOnClickListener {
                 listener.onText((if (geezDigits) geez[i] else arabic[i]).toString())
@@ -126,7 +144,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     // ---------- letters ----------
 
     private fun letterRow(letters: String, sideInset: Float = 0f): LinearLayout {
-        val row = newRow(ROW_DP)
+        val row = newRow(rowDp)
         if (sideInset > 0) row.addView(spacer(sideInset))
         letters.forEach { row.addView(letterKey(it)) }
         if (sideInset > 0) row.addView(spacer(sideInset))
@@ -135,11 +153,21 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
 
     private fun letterKey(c: Char): TextView {
         val k = baseKey(1f, keyBg)
-        k.textSize = 24f
+        k.textSize = letterSp
         render(k, c)
         k.setOnClickListener {
             listener.onChar(if (shift) c.uppercaseChar() else c)
             if (shift) setShift(false)
+        }
+        k.setOnTouchListener { v, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    showPreview(v as TextView)
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dismissPreview()
+            }
+            false
         }
         letterKeys += k to c
         return k
@@ -170,6 +198,16 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         shiftKey.setTextColor(if (on) Color.WHITE else fg)
         letterKeys.forEach { (k, c) -> render(k, c) }
         listener.onShift(on)
+    }
+
+    /** Called when a text field opens. Password, email and URL fields get English; number fields get digits. */
+    fun configureFor(kind: Int) {
+        setShift(false)
+        when (kind) {
+            FIELD_ENGLISH -> { showPanel(0); setEnglish(true) }
+            FIELD_NUMERIC -> { showPanel(2); geezDigits = false; refreshDigits(); setEnglish(true) }
+            else -> { showPanel(0); setEnglish(userEnglish) }
+        }
     }
 
     private fun setEnglish(on: Boolean) {
@@ -216,7 +254,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     }
 
     private fun gridRow(label: String, cells: List<String>): LinearLayout {
-        val row = newRow(GRID_ROW_DP)
+        val row = newRow(gridRowDp)
         val lab = TextView(context).apply {
             gravity = Gravity.CENTER
             text = label
@@ -227,7 +265,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         row.addView(lab)
         cells.forEach { ch ->
             val k = baseKey(1f, if (ch.isEmpty()) bg else keyBg)
-            k.textSize = 24f
+            k.textSize = cellSp
             k.text = ch
             if (ch.isNotEmpty()) k.setOnClickListener { listener.onText(ch) }
             row.addView(k)
@@ -262,10 +300,10 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
             "\u1373\u1374\u1375\u1376\u1377\u1378\u1379\u137A\u137B\u137C"
         )
         rows.forEach { chars ->
-            val row = newRow(GRID_ROW_DP)
+            val row = newRow(gridRowDp)
             chars.forEach { ch ->
                 val k = baseKey(1f, keyBg)
-                k.textSize = 22f
+                k.textSize = cellSp - 2f
                 k.text = ch.toString()
                 k.setOnClickListener { listener.onText(ch.toString()) }
                 row.addView(k)
@@ -279,19 +317,35 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     // ---------- bottom row ----------
 
     private fun buildBottomRow(): LinearLayout {
-        val row = newRow(52)
-        modeKey = fnKey("EN", 1.1f) { setEnglish(!english) }
+        val row = newRow(bottomRowDp)
+        modeKey = fnKey("EN", 1.1f) { userEnglish = !english; setEnglish(userEnglish) }
+        modeKey.contentDescription = "English or Amharic. Long press to change keyboard."
+        modeKey.setOnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            listener.onSwitchKeyboard(false)
+            true
+        }
         gridKey = fnKey("\u134A\u12F0\u120D", 1.4f) { showPanel(if (panel == 1) 0 else 1) }
+        gridKey.contentDescription = "All Ge'ez letters"
         symKey = fnKey("?123", 1.3f) { showPanel(if (panel == 2) 0 else 2) }
+        symKey.contentDescription = "Symbols and numbers"
         spaceKey = fnKey("\u12A0\u121B\u122D\u129B", 3f) { listener.onSpace() }
+        spaceKey.contentDescription = "Space. Long press to pick a keyboard."
+        spaceKey.setOnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            listener.onSwitchKeyboard(true)
+            true
+        }
         row.addView(modeKey)
         row.addView(gridKey)
         row.addView(symKey)
         row.addView(fnKey("'", 0.8f) { listener.onChar('\'') })
         row.addView(spaceKey)
         row.addView(fnKey("\u1362", 0.9f) { listener.onText("\u1362") })
-        row.addView(repeatKey("\u232B", 1.1f) { listener.onBackspace() })
-        row.addView(fnKey("\u21B5", 1.1f) { listener.onEnter() })
+        row.addView(repeatKey("\u232B", 1.1f) { listener.onBackspace() }
+            .also { it.contentDescription = "Delete" })
+        row.addView(fnKey("\u21B5", 1.1f) { listener.onEnter() }
+            .also { it.contentDescription = "Enter" })
         return row
     }
 
@@ -306,9 +360,16 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         layoutParams = LinearLayout.LayoutParams(0, 1, w)
     }
 
-    private fun keyShape(color: Int) = GradientDrawable().apply {
+    private fun roundRect(color: Int) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(6).toFloat()
+    }
+
+    /** Key background that lights up while pressed. */
+    private fun keyShape(color: Int) = StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_pressed),
+            roundRect(ColorUtils.blendARGB(color, activeBg, 0.4f)))
+        addState(intArrayOf(), roundRect(color))
     }
 
     private fun baseKey(weight: Float, fill: Int): TextView = TextView(context).apply {
@@ -318,12 +379,53 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, weight).apply {
             setMargins(dp(2), dp(3), dp(2), dp(3))
         }
+        setOnTouchListener { v, e ->
+            if (e.action == MotionEvent.ACTION_DOWN) {
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+            false
+        }
+    }
+
+    /** Popup above the pressed letter key, so the finger does not hide it. */
+    private fun showPreview(anchor: TextView) {
+        dismissPreview()
+        val tv = TextView(context).apply {
+            gravity = Gravity.CENTER
+            setTextColor(fg)
+            textSize = 30f
+            text = anchor.text
+            background = roundRect(keyBg)
+        }
+        val w = anchor.width + dp(16)
+        val h = (anchor.height * 1.25f).toInt()
+        val pw = PopupWindow(tv, w, h, false)
+        pw.isTouchable = false
+        pw.isClippingEnabled = false
+        pw.elevation = dp(6).toFloat()
+        try {
+            pw.showAsDropDown(anchor, -dp(8), -(anchor.height + h + dp(2)))
+            preview = pw
+        } catch (e: Exception) {
+            // Window not ready yet: skip the preview.
+        }
+    }
+
+    private fun dismissPreview() {
+        try { preview?.dismiss() } catch (e: Exception) { /* already gone */ }
+        preview = null
+    }
+
+    override fun onDetachedFromWindow() {
+        dismissPreview()
+        handler.removeCallbacksAndMessages(null)
+        super.onDetachedFromWindow()
     }
 
     private fun fnKey(label: String, weight: Float, action: () -> Unit): TextView =
         baseKey(weight, fnBg).apply {
             text = label
-            textSize = if (label.length > 1) 15f else 22f
+            textSize = if (label.length > 1) 15f else fnSp
             setOnClickListener { action() }
         }
 
@@ -338,6 +440,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
                 when (e.action) {
                     MotionEvent.ACTION_DOWN -> {
                         v.isPressed = true
+                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                         action()
                         handler.postDelayed(repeat, 400)
                     }
@@ -352,8 +455,9 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private companion object {
-        const val ROW_DP = 62
-        const val GRID_ROW_DP = 54
+    companion object {
+        const val FIELD_TEXT = 0
+        const val FIELD_ENGLISH = 1
+        const val FIELD_NUMERIC = 2
     }
 }

@@ -10,7 +10,8 @@ class FidelEngineTest {
         val e = FidelEngine()
         val sb = StringBuilder()
         for (c in s) {
-            val ed = e.input(c)
+            // "<" stands for the backspace key.
+            val ed = if (c == '<') (e.backspace() ?: Edit(1, "").also { e.reset() }) else e.input(c)
             sb.setLength(sb.length - ed.deleteBefore)
             sb.append(ed.insert)
         }
@@ -37,4 +38,10 @@ class FidelEngineTest {
     @Test fun doubleH() = assertEquals("ኃ", type("hha"))
     @Test fun uThenOtherVowelStaysSeparate() = assertEquals("ቡእ", type("bue"))
     @Test fun noLabializedForW() = assertEquals("ዉአ", type("wua"))
+    @Test fun backspaceStepsBackToSixthOrder() = assertEquals("ስ", type("se<"))
+    @Test fun backspaceThenNothing() = assertEquals("", type("se<<"))
+    @Test fun backspaceThenNewVowel() = assertEquals("ሲ", type("se<i"))
+    @Test fun backspaceOnFifthOrder() = assertEquals("ብ", type("bie<"))
+    @Test fun backspaceDeletesLoneVowel() = assertEquals("", type("a<"))
+    @Test fun backspaceAfterSpaceDeletesSpace() = assertEquals("ስ", type("s <"))
 }

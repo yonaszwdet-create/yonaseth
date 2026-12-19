@@ -1,25 +1,72 @@
 package et.moti.amharickeyboard
 
 import android.inputmethodservice.InputMethodService
+import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 
 class AmharicImeService : InputMethodService(), KeyListener {
 
     private val engine = FidelEngine()
     private var english = false
+    private var keyboard: KeyboardView? = null
 
-    override fun onCreateInputView(): View = KeyboardView(this, this)
+    override fun onCreateInputView(): View {
+        val v = KeyboardView(this, this)
+        keyboard = v
+        return v
+    }
+
+    /** No full-screen editor in landscape: the keyboard stays short and the app stays visible. */
+    override fun onEvaluateFullscreenMode(): Boolean = false
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         engine.reset()
+        keyboard?.configureFor(fieldKind(info))
     }
 
     override fun onFinishInput() {
         super.onFinishInput()
         engine.reset()
+    }
+
+    /** Password, email and URL fields open in English. Number fields open the digits and symbols. */
+    private fun fieldKind(info: EditorInfo?): Int {
+        val t = info?.inputType ?: return KeyboardView.FIELD_TEXT
+        return when (t and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_NUMBER,
+            InputType.TYPE_CLASS_PHONE,
+            InputType.TYPE_CLASS_DATETIME -> KeyboardView.FIELD_NUMERIC
+            InputType.TYPE_CLASS_TEXT -> when (t and InputType.TYPE_MASK_VARIATION) {
+                InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+                InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+                InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+                InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+                InputType.TYPE_TEXT_VARIATION_URI -> KeyboardView.FIELD_ENGLISH
+                else -> KeyboardView.FIELD_TEXT
+            }
+            else -> KeyboardView.FIELD_TEXT
+        }
+    }
+
+    private fun commitEdit(ic: InputConnection, edit: Edit) {
+        ic.beginBatchEdit()
+        if (edit.deleteBefore > 0) ic.deleteSurroundingText(edit.deleteBefore, 0)
+        if (edit.insert.isNotEmpty()) ic.commitText(edit.insert, 1)
+        ic.endBatchEdit()
+    }
+
+    /** If the cursor moved or the text changed, the open syllable is gone: start fresh. */
+    private fun syncEngine(ic: InputConnection) {
+        (engine.pendingChar ?: engine.lastChar)?.let { expected ->
+            val before = ic.getTextBeforeCursor(expected.length, 0)?.toString()
+            if (before != expected) engine.reset()
+        }
     }
 
     override fun onChar(c: Char) {
@@ -29,16 +76,8 @@ class AmharicImeService : InputMethodService(), KeyListener {
             ic.commitText(c.toString(), 1)
             return
         }
-        // If the cursor moved or the text changed, the pending letter is gone: start fresh.
-        (engine.pendingChar ?: engine.lastChar)?.let { expected ->
-            val before = ic.getTextBeforeCursor(expected.length, 0)?.toString()
-            if (before != expected) engine.reset()
-        }
-        val edit = engine.input(c)
-        ic.beginBatchEdit()
-        if (edit.deleteBefore > 0) ic.deleteSurroundingText(edit.deleteBefore, 0)
-        if (edit.insert.isNotEmpty()) ic.commitText(edit.insert, 1)
-        ic.endBatchEdit()
+        syncEngine(ic)
+       commitEdit(ic, engine.input(c))
     }
 
     override fun onText(s: String) {
@@ -47,11 +86,23 @@ class AmharicImeService : InputMethodService(), KeyListener {
     }
 
     override fun onBackspace() {
-        engine.reset()
         val ic = currentInputConnection ?: return
         val selected = ic.getSelectedText(0)
-        if (!selected.isNullOrEmpty()) ic.commitText("", 1)
-        else ic.deleteSurroundingText(1, 0)
+        if (!selected.isNullOrEmpty()) {
+            engine.reset()
+            ic.commitText("", 1)
+            return
+        }
+        if (!english) {
+            syncEngine(ic)
+            val edit = engine.backspace()
+            if (edit != null) {
+               commitEdit(ic, edit)
+                return
+            }
+        }
+        engine.reset()
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
     }
 
     override fun onSpace() {
@@ -62,15 +113,15 @@ class AmharicImeService : InputMethodService(), KeyListener {
     override fun onEnter() {
         engine.reset()
         val ic = currentInputConnection ?: return
-        val action = currentInputEditorInfo?.imeOptions?.and(EditorInfo.IME_MASK_ACTION)
-        if (action != null && action != EditorInfo.IME_ACTION_NONE &&
+        val options = currentInputEditorInfo?.imeOptions ?: 0
+        val action = options and EditorInfo.IME_MASK_ACTION
+        if (action != EditorInfo.IME_ACTION_NONE &&
             action != EditorInfo.IME_ACTION_UNSPECIFIED &&
-            currentInputEditorInfo.imeOptions and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0
+            options and EditorInfo.IME_FLAG_NO_ENTER_ACTION == 0
         ) {
             ic.performEditorAction(action)
         } else {
-            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
-            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_ENTER)
         }
     }
 
@@ -79,5 +130,12 @@ class AmharicImeService : InputMethodService(), KeyListener {
     override fun onEnglish(on: Boolean) {
         english = on
         engine.reset()
+    }
+
+    /** Long press EN: next keyboard. Long press space: the keyboard picker. */
+    @Suppress("DEPRECATION")
+    override fun onSwitchKeyboard(picker: Boolean) {
+        val imm = getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager
+        if (picker || !switchToNextInputMethod(false)) imm.showInputMethodPicker()
     }
 }

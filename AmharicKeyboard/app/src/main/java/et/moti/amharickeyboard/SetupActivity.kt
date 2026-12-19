@@ -40,6 +40,7 @@ class SetupActivity : Activity() {
                 (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
             }
         })
+        root.addView(text("Tip: long press EN to switch to your other keyboard.", 14f))
         root.addView(text("3. Try it here", 16f, true))
         root.addView(EditText(this).apply {
             hint = "Type: selam"

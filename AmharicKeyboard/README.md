@@ -33,3 +33,10 @@ Type English letters, get Ge'ez. `selam` -> ሰላም, `amarnya` -> አማርኛ
 - The key left of the number row switches 1 2 3 to ፩ ፪ ፫.
 
 Typing follows the same method as the Microsoft Amharic IME and the Keyman Amharic keyboard.
+
+## Behavior
+- Backspace steps back one sound: ሰ becomes ስ, then nothing.
+- Long press `EN` to switch to your next keyboard. Long press the space bar to open the keyboard picker.
+- Password, email and web address fields open in English. Number fields open digits and symbols.
+- Keys vibrate, light up when pressed, and show a popup of the letter.
+- In landscape the keyboard is shorter and does not take over the screen.

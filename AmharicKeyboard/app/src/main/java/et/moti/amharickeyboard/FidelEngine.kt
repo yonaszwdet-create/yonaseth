@@ -41,6 +41,27 @@ class FidelEngine {
         last = null
     }
 
+    /**
+     * Backspace inside a syllable: ሰ -> ስ -> nothing, and a lone vowel is deleted.
+     * Returns null when there is nothing to step back, so the editor deletes normally.
+     */
+    fun backspace(): Edit? {
+        if (pendingKey != null) {
+            pendingKey = null
+            return Edit(1, "")
+        }
+        val l = last
+        if (l != null) {
+            last = null
+            if (l.key.isNotEmpty()) {
+                pendingKey = l.key
+                return Edit(1, sixth(l.key))
+            }
+            return Edit(1, "")
+        }
+        return null
+    }
+
     fun input(c: Char): Edit {
         if (c in VOWEL_ORDER) return vowel(c)
         if (c == '\'') {
