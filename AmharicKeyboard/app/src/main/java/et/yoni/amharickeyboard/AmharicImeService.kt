@@ -1,4 +1,4 @@
-package et.moti.amharickeyboard
+package et.yoni.amharickeyboard
 
 import android.inputmethodservice.InputMethodService
 import android.text.InputType

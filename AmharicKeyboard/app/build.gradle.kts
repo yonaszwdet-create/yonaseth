@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "et.moti.amharickeyboard"
+    namespace = "et.yoni.amharickeyboard"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "et.moti.amharickeyboard"
+        applicationId = "et.yoni.amharickeyboard"
         minSdk = 24
         targetSdk = 36
         // Every GitHub build gets a higher number, so a new APK installs over the old one.

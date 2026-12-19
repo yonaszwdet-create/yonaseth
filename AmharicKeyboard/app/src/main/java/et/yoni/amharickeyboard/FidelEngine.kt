@@ -1,4 +1,4 @@
-package et.moti.amharickeyboard
+package et.yoni.amharickeyboard
 
 /** Replace [deleteBefore] chars before the cursor, then insert [insert]. */
 data class Edit(val deleteBefore: Int, val insert: String)

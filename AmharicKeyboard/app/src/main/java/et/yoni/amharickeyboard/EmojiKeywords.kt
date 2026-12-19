@@ -1,4 +1,4 @@
-package et.moti.amharickeyboard
+package et.yoni.amharickeyboard
 
 /** Word to emoji search. Each line: keywords, a colon, then emoji in the order they are offered. */
 object EmojiKeywords {

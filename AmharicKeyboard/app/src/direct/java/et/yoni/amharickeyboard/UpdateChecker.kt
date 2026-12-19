@@ -1,4 +1,4 @@
-package et.moti.amharickeyboard
+package et.yoni.amharickeyboard
 
 import android.app.NotificationChannel
 import android.app.NotificationManager

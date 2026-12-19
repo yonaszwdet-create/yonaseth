@@ -1,4 +1,4 @@
-package et.moti.amharickeyboard
+package et.yoni.amharickeyboard
 
 import android.content.Context
 import java.io.File

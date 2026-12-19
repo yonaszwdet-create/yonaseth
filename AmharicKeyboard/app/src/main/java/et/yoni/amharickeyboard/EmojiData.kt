@@ -1,4 +1,4 @@
-package et.moti.amharickeyboard
+package et.yoni.amharickeyboard
 
 /** Emoji by category. Ones this phone cannot draw are hidden at run time. */
 object EmojiData {

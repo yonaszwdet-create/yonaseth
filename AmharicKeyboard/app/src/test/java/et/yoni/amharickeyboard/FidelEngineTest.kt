@@ -1,4 +1,4 @@
-package et.moti.amharickeyboard
+package et.yoni.amharickeyboard
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
