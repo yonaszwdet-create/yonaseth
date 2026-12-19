@@ -26,6 +26,7 @@ class AmharicImeService : InputMethodService(), KeyListener {
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         engine.reset()
+        keyboard?.refreshFont()
         keyboard?.configureFor(fieldKind(info))
         UpdateChecker.checkDaily(this)
     }

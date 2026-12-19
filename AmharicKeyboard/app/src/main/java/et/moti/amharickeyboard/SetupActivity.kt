@@ -13,6 +13,8 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 
 /** Steps: enable, switch, try. Also checks for a newer version of the app. */
@@ -56,6 +58,24 @@ class SetupActivity : Activity() {
             hint = "Type: selam"
             textSize = 20f
         })
+
+        root.addView(text("Keyboard font", 16f, true).apply { setPadding(0, pad, 0, pad / 2) })
+        val fonts = RadioGroup(this)
+        val current = KeyFonts.selected(this)
+        KeyFonts.names.forEachIndexed { i, name ->
+            fonts.addView(RadioButton(this).apply {
+                id = 1000 + i
+                text = "$name   \u1230\u120B\u121D Abc 123"
+                textSize = 16f
+                typeface = KeyFonts.typeface(this@SetupActivity, i)
+                isChecked = i == current
+            })
+        }
+        fonts.setOnCheckedChangeListener { _, checked ->
+            KeyFonts.select(this, checked - 1000)
+            status.text = "Font saved. It applies the next time the keyboard opens."
+        }
+        root.addView(fonts)
 
         root.addView(text("Updates", 16f, true).apply { setPadding(0, pad, 0, pad / 2) })
         status = text("Version ${UpdateChecker.installedBuild(this)}. Checking for updates...", 15f)

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Handler
@@ -16,6 +17,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
@@ -68,6 +70,8 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private val handler = Handler(Looper.getMainLooper())
     private var preview: PopupWindow? = null
     private var userEnglish = false
+    private var fontId = KeyFonts.selected(context)
+    private var keyFont: Typeface? = KeyFonts.typeface(context, fontId)
     private val prefs by lazy { context.getSharedPreferences("emoji", Context.MODE_PRIVATE) }
     private val emojiPaint = Paint()
     private val glyphCache = HashMap<String, Boolean>()
@@ -300,6 +304,20 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
             row.addView(k)
         }
         return row
+    }
+
+    /** Picks up a font chosen in the app. Called each time a text field opens. */
+    fun refreshFont() {
+        val id = KeyFonts.selected(context)
+        if (id == fontId) return
+        fontId = id
+        keyFont = KeyFonts.typeface(context, id)
+        applyFont(this)
+    }
+
+    private fun applyFont(v: View) {
+        if (v is TextView) v.typeface = keyFont
+        if (v is ViewGroup) for (i in 0 until v.childCount) applyFont(v.getChildAt(i))
     }
 
     private fun showPanel(which: Int) {
@@ -619,6 +637,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private fun baseKey(weight: Float, fill: Int): TextView = TextView(context).apply {
         gravity = Gravity.CENTER
         setTextColor(fg)
+        typeface = keyFont
         background = keyShape(fill)
         layoutParams = LinearLayout.LayoutParams(0, LayoutParams.MATCH_PARENT, weight).apply {
             setMargins(dp(2), dp(3), dp(2), dp(3))
