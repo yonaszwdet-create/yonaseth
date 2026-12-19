@@ -3,21 +3,23 @@ package et.moti.amharickeyboard
 import android.content.Context
 import android.graphics.Typeface
 
-/** Fonts for the keys and the grid. The Noto Ethiopic fonts are bundled in the app (SIL Open Font License). */
+/** Every Amharic font in one list. Noto Ethiopic and Abyssinica SIL are bundled in the app (SIL Open Font License). */
 object KeyFonts {
     val names = listOf(
         "Phone default",
         "Noto Sans Ethiopic",
         "Noto Sans Ethiopic Bold",
         "Noto Serif Ethiopic",
-        "Noto Serif Ethiopic Bold"
+        "Noto Serif Ethiopic Bold",
+        "Abyssinica SIL"
     )
     private val files = listOf(
         null,
         "NotoSansEthiopic-Regular.ttf",
         "NotoSansEthiopic-Bold.ttf",
         "NotoSerifEthiopic-Regular.ttf",
-        "NotoSerifEthiopic-Bold.ttf"
+        "NotoSerifEthiopic-Bold.ttf",
+        "AbyssinicaSIL-Regular.ttf"
     )
     private val cache = HashMap<Int, Typeface>()
 
