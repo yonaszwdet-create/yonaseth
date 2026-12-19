@@ -15,6 +15,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.RadioButton
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 
 /** Steps: enable, switch, try. Also checks for a newer version of the app. */
@@ -28,9 +29,10 @@ class SetupActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val pad = (20 * resources.displayMetrics.density).toInt()
+        val hasUpdater = resources.getBoolean(R.bool.has_updater)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad * 2, pad, pad)
+            setPadding(pad, pad, pad, pad)
         }
         fun text(s: String, size: Float, bold: Boolean = false) = TextView(this).apply {
             text = s; textSize = size
@@ -85,32 +87,51 @@ class SetupActivity : Activity() {
         }
         root.addView(fonts)
 
-        root.addView(text("Updates", 16f, true).apply { setPadding(0, pad, 0, pad / 2) })
-        status = text("Version ${UpdateChecker.installedBuild(this)}. Checking for updates...", 15f)
+        if (hasUpdater) {
+            root.addView(text("Updates", 16f, true).apply { setPadding(0, pad, 0, pad / 2) })
+        }
+        status = text(
+            "Version ${UpdateChecker.installedBuild(this)}" + if (hasUpdater) ". Checking for updates..." else "",
+            15f
+        )
         root.addView(status)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             visibility = android.view.View.GONE
         }
-        root.addView(progress)
         updateButton = Button(this).apply {
             text = "Download and install"
             visibility = android.view.View.GONE
             setOnClickListener { downloadAndInstall() }
         }
-        root.addView(updateButton)
-        root.addView(Button(this).apply {
-            text = "Check for updates"
-            setOnClickListener { checkForUpdate() }
-        })
-        setContentView(root)
-
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        if (hasUpdater) {
+            root.addView(progress)
+            root.addView(updateButton)
+            root.addView(Button(this).apply {
+                text = "Check for updates"
+                setOnClickListener { checkForUpdate() }
+            })
         }
-        checkForUpdate()
+        // The page scrolls, and keeps clear of the status bar and navigation bar.
+        val scroll = ScrollView(this)
+        scroll.addView(root)
+        scroll.setOnApplyWindowInsetsListener { _, insets ->
+            @Suppress("DEPRECATION")
+            root.setPadding(
+                pad, insets.systemWindowInsetTop + pad, pad, insets.systemWindowInsetBottom + pad
+            )
+            insets
+        }
+        setContentView(scroll)
+
+        if (hasUpdater) {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            }
+            checkForUpdate()
+        }
     }
 
     private fun checkForUpdate() {

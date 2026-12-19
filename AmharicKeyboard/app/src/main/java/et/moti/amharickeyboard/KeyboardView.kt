@@ -114,6 +114,12 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         setBackgroundColor(bg)
         val pad = dp(4)
         setPadding(pad, pad, pad, pad + dp(2))
+        // On phones with an on-screen navigation bar, keep the bottom row clear of it.
+        setOnApplyWindowInsetsListener { v, insets ->
+            @Suppress("DEPRECATION")
+            v.setPadding(pad, pad, pad, pad + dp(2) + insets.systemWindowInsetBottom)
+            insets
+        }
 
         addView(buildStrip())
         addNumberRow()
