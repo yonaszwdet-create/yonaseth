@@ -3,6 +3,7 @@ package et.moti.amharickeyboard
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Handler
@@ -16,6 +17,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.ScrollView
@@ -66,10 +68,18 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private val handler = Handler(Looper.getMainLooper())
     private var preview: PopupWindow? = null
     private var userEnglish = false
+    private val prefs by lazy { context.getSharedPreferences("emoji", Context.MODE_PRIVATE) }
+    private val emojiPaint = Paint()
+    private val glyphCache = HashMap<String, Boolean>()
+    private val emojiTabs = listOf("\uD83D\uDD58") + EmojiData.categories.map { it.first }
+    private val emojiCols = if (landscape) 12 else 8
+    private val emojiRowDp = if (landscape) 36 else 46
+    private val emojiTabDp = if (landscape) 30 else 40
+    private val tabViews = mutableListOf<TextView>()
     private var shift = false
     private var english = false
     private var geezDigits = false
-    private var panel = 0 // 0 letters, 1 fidel grid, 2 symbols
+    private var panel = 0 // 0 letters, 1 fidel grid, 2 symbols, 3 emoji
 
     private val letterKeys = mutableListOf<Pair<TextView, Char>>()
     private val digitKeys = mutableListOf<Pair<TextView, Int>>()
@@ -82,6 +92,9 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
     private lateinit var gridPanel: ScrollView
     private lateinit var symPanel: ScrollView
     private lateinit var symKey: TextView
+    private lateinit var emojiPanel: LinearLayout
+    private lateinit var emojiGrid: LinearLayout
+    private lateinit var emojiKey: TextView
 
     private val arabic = "1234567890"
     private val geez = "\u1369\u136A\u136B\u136C\u136D\u136E\u136F\u1370\u1371\u1372"
@@ -111,7 +124,10 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         symPanel.visibility = View.GONE
         content.addView(letterPanel)
         content.addView(gridPanel)
+        emojiPanel = buildEmoji()
+        emojiPanel.visibility = View.GONE
         content.addView(symPanel)
+        content.addView(emojiPanel)
         addView(content)
 
         addView(buildBottomRow())
@@ -278,6 +294,8 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         letterPanel.visibility = if (which == 0) View.VISIBLE else View.GONE
         gridPanel.visibility = if (which == 1) View.VISIBLE else View.GONE
         symPanel.visibility = if (which == 2) View.VISIBLE else View.GONE
+        emojiPanel.visibility = if (which == 3) View.VISIBLE else View.GONE
+        emojiKey.text = if (which == 3) "ABC" else "\uD83D\uDE00"
         gridKey.text = if (which == 1) "ABC" else "\u134A\u12F0\u120D"
         symKey.text = if (which == 2) "ABC" else "?123"
     }
@@ -314,6 +332,94 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         return scroll
     }
 
+    // ---------- emoji ----------
+
+    private fun hasGlyph(e: String): Boolean = glyphCache.getOrPut(e) {
+        try { emojiPaint.hasGlyph(e) } catch (x: Exception) { true }
+    }
+
+    private fun buildEmoji(): LinearLayout {
+        val panelView = LinearLayout(context).apply {
+            orientation = VERTICAL
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        val tabsScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(emojiTabDp))
+        }
+        val tabs = LinearLayout(context).apply { orientation = HORIZONTAL }
+        emojiTabs.forEachIndexed { i, icon ->
+            val t = TextView(context).apply {
+                text = icon
+                textSize = 20f
+                gravity = Gravity.CENTER
+                setPadding(dp(12), 0, dp(12), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT)
+                setOnClickListener { selectEmojiTab(i) }
+            }
+            tabViews += t
+            tabs.addView(t)
+        }
+        tabsScroll.addView(tabs)
+        val scroll = ScrollView(context).apply {
+            layoutParams = LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        emojiGrid = LinearLayout(context).apply { orientation = VERTICAL }
+        scroll.addView(emojiGrid)
+        panelView.addView(tabsScroll)
+        panelView.addView(scroll)
+        selectEmojiTab(1)
+        return panelView
+    }
+
+    private fun selectEmojiTab(i: Int) {
+        tabViews.forEachIndexed { j, t -> t.background = if (j == i) roundRect(keyBg) else null }
+        emojiGrid.removeAllViews()
+        val source = if (i == 0) loadRecent() else EmojiData.categories[i - 1].second
+        val list = source.filter { hasGlyph(it) }
+        if (list.isEmpty()) {
+            emojiGrid.addView(TextView(context).apply {
+                text = "Emoji you use appear here"
+                setTextColor(this@KeyboardView.hint)
+                gravity = Gravity.CENTER
+                setPadding(0, dp(24), 0, 0)
+            })
+            return
+        }
+        list.chunked(emojiCols).forEach { chunk ->
+            val row = newRow(emojiRowDp)
+            chunk.forEach { emoji ->
+                val k = baseKey(1f, bg)
+                k.textSize = if (landscape) 20f else 26f
+                k.text = emoji
+                k.setOnClickListener {
+                    listener.onText(emoji)
+                    addRecent(emoji)
+                }
+                row.addView(k)
+            }
+            repeat(emojiCols - chunk.size) { row.addView(spacer(1f)) }
+            emojiGrid.addView(row)
+        }
+    }
+
+    private fun loadRecent(): List<String> = try {
+        (prefs.getString("recent", "") ?: "").split(" ").filter { it.isNotEmpty() }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    private fun addRecent(emoji: String) {
+        try {
+            val list = (listOf(emoji) + loadRecent().filter { it != emoji }).take(32)
+            prefs.edit().putString("recent", list.joinToString(" ")).apply()
+        } catch (e: Exception) {
+            // Storage unavailable: recents are optional.
+        }
+    }
+
     // ---------- bottom row ----------
 
     private fun buildBottomRow(): LinearLayout {
@@ -329,7 +435,10 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         gridKey.contentDescription = "All Ge'ez letters"
         symKey = fnKey("?123", 1.3f) { showPanel(if (panel == 2) 0 else 2) }
         symKey.contentDescription = "Symbols and numbers"
-        spaceKey = fnKey("\u12A0\u121B\u122D\u129B", 3f) { listener.onSpace() }
+        emojiKey = fnKey("\uD83D\uDE00", 1f) { showPanel(if (panel == 3) 0 else 3) }
+        emojiKey.textSize = 20f
+        emojiKey.contentDescription = "Emoji"
+        spaceKey = fnKey("\u12A0\u121B\u122D\u129B", 2.2f) { listener.onSpace() }
         spaceKey.contentDescription = "Space. Long press to pick a keyboard."
         spaceKey.setOnLongClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -339,6 +448,7 @@ class KeyboardView(context: Context, private val listener: KeyListener) : Linear
         row.addView(modeKey)
         row.addView(gridKey)
         row.addView(symKey)
+        row.addView(emojiKey)
         row.addView(fnKey("'", 0.8f) { listener.onChar('\'') })
         row.addView(spaceKey)
         row.addView(fnKey("\u1362", 0.9f) { listener.onText("\u1362") })

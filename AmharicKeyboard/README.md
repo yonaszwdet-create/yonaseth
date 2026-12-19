@@ -40,3 +40,4 @@ Typing follows the same method as the Microsoft Amharic IME and the Keyman Amhar
 - Password, email and web address fields open in English. Number fields open digits and symbols.
 - Keys vibrate, light up when pressed, and show a popup of the letter.
 - In landscape the keyboard is shorter and does not take over the screen.
+- The 😀 key opens emoji in 9 groups (smileys, people, hearts and symbols, animals and nature, food, activities, travel, objects, flags), plus a Recent tab. Emoji this phone cannot draw are hidden.
